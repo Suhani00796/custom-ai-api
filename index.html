@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>MY COMPANION</title>
+  <link rel="icon" type="image/png" href="/logo.png" />
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 760px; margin: 40px auto; padding: 0 20px; background: #0f172a; color: #f8fafc; }
+    .card { background: #1e293b; padding: 20px; border-radius: 10px; margin-bottom: 20px; }
+    input, textarea { width: 100%; padding: 10px; margin: 8px 0; border-radius: 6px; border: 1px solid #334155; background: #0f172a; color: #fff; box-sizing: border-box; }
+    button { background: #3b82f6; color: white; border: none; padding: 10px 16px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+    button:hover { background: #2563eb; }
+    button.danger { background: #ef4444; padding: 6px 10px; font-size: 12px; }
+    .key-box { background: #064e3b; border: 1px solid #10b981; padding: 12px; border-radius: 6px; margin-top: 12px; display: none; word-break: break-all; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { text-align: left; padding: 10px; border-bottom: 1px solid #334155; }
+    #output { background: #020617; padding: 16px; border-radius: 6px; margin-top: 12px; line-height: 1.6; border: 1px solid #334155; }
+  </style>
+</head>
+<body>
+  <h1>Developer API Console</h1>
+
+  <div class="card">
+    <label>Developer User ID (Email or Username)</label>
+    <input id="userId" value="user_01" />
+    <button type="button" onclick="loadKeys()">Load My Workspace</button>
+  </div>
+
+  <div class="card">
+    <h3>API Keys</h3>
+    <button type="button" onclick="generateKey()">+ Create API Key</button>
+    <div id="newKeyBox" class="key-box"></div>
+
+    <table>
+      <thead><tr><th>Key</th><th>Credits</th><th>Created</th><th>Action</th></tr></thead>
+      <tbody id="keysTable"></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h3>Test /v1/chat Endpoint</h3>
+    <input id="testKey" placeholder="Paste your sk-myapp-... key here" />
+    <textarea id="prompt" rows="3" placeholder="Ask your custom AI API something..."></textarea>
+    <button type="button" onclick="sendChat()">Send Request</button>
+    <div id="output">Response will appear here...</div>
+  </div>
+
+  <script>
+    async function loadKeys() {
+      try {
+        const userId = document.getElementById('userId').value.trim();
+        const res = await fetch(`/v1/keys?userId=${encodeURIComponent(userId)}`);
+        const data = await res.json();
+        const tbody = document.getElementById('keysTable');
+        tbody.innerHTML = (data.keys || []).map(k => `
+          <tr>
+            <td><code>${k.key_prefix}</code></td>
+            <td>${k.credits}</td>
+            <td>${k.created_at}</td>
+            <td><button type="button" class="danger" onclick="revoke(${k.id})">Revoke</button></td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        alert('Error loading keys: ' + err.message);
+      }
+    }
+
+    async function generateKey() {
+      try {
+        const userId = document.getElementById('userId').value.trim();
+        const res = await fetch('/v1/keys/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          alert('Server error: ' + (data.error || res.status));
+          return;
+        }
+        const box = document.getElementById('newKeyBox');
+        box.style.display = 'block';
+        box.innerHTML = `<strong>Copy now (shown once):</strong><br><code>${data.apiKey}</code>`;
+        document.getElementById('testKey').value = data.apiKey;
+        loadKeys();
+      } catch (err) {
+        alert('Error creating key: ' + err.message);
+      }
+    }
+
+    async function revoke(id) {
+      const userId = document.getElementById('userId').value.trim();
+      await fetch(`/v1/keys/${id}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId })
+      });
+      loadKeys();
+    }
+
+    async function sendChat() {
+      const apiKey = document.getElementById('testKey').value.trim();
+      const prompt = document.getElementById('prompt').value;
+      const output = document.getElementById('output');
+      output.textContent = 'Generating...';
+
+      const res = await fetch('/v1/chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`
+        },
+        body: JSON.stringify({ prompt })
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        output.textContent = 'Error: ' + (data.error || 'Request failed');
+        return;
+      }
+
+      const formattedReply = data.reply
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\n/g, '<br>');
+
+      output.innerHTML = `
+        <div style="font-size:12px; color:#94a3b8; margin-bottom:10px;">
+          User: <strong>${data.user}</strong> &bull; Remaining Credits: <strong>${data.remainingCredits}</strong>
+        </div>
+        <div>${formattedReply}</div>
+      `;
+      loadKeys();
+    }
+
+    loadKeys();
+  </script>
+</body>
+</html>
